@@ -81,6 +81,7 @@ static QString gIniPath;
 static int gPass = 0, gFail = 0;
 static void check(bool ok, const std::string &msg) {
     std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", msg.c_str());
+    std::fflush(stdout);   /* keep the last check visible if the harness crashes */
     if (ok) ++gPass; else ++gFail;
 }
 
@@ -174,6 +175,7 @@ static bool haveSample(const QString &dir, const char *name) {
 static void resetSavedZoom() { QFile::remove(gIniPath); }
 
 int main(int argc, char **argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     QApplication app(argc, argv);
     if (argc < 3) {
         std::fprintf(stderr, "usage: %s <ImageView.wlx> <samples-dir>\n", argv[0]);
@@ -646,7 +648,9 @@ int main(int argc, char **argv) {
     }
 
     parent.hide();
-    dlclose(h);
+    /* Do not dlclose: a QtConcurrent decode may still be running plugin code
+     * when the process exits. DC keeps modules loaded for the process lifetime
+     * too; the book harness hit the same teardown trap. */
     std::printf("\nRESULT: %s  (%d passed, %d failed)\n",
                 gFail == 0 ? "PASS" : "FAIL", gPass, gFail);
     return gFail == 0 ? 0 : 1;
