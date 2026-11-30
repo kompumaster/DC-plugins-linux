@@ -109,6 +109,12 @@ large image fits and a small one opens at 100%; with *Stretch* everything fits;
 with neither, everything opens at 100%. Changing the setting re-fits the open
 image at once (`lc_newparams`).
 
+Once you choose **Fit** or **100%** in the plugin (the toolbar, **Ctrl+9** /
+**Ctrl+0**, or a double-click), that choice is remembered while you move between
+images in the same viewer — including Quick View, where Double Commander reuses
+the plugin window. Manual zoom is transient, and changing DC's Stretch setting
+replaces the remembered choice.
+
 ## Supported formats
 
 The detect string is generated at runtime from `QImageReader::supportedImageFormats()`,
@@ -128,7 +134,8 @@ container like DC does, calls `ListLoadW`, and then drives the actual
 for non-images, opening zoom from `ShowFlags`, `lc_newparams`, zoom keys and
 limits, pixelated rendering past 200%, scroll keys, animation frames,
 double-click toggle, clipboard (image + SVG/GIF sources), resize refitting,
-`ListLoadNextW`, size caps for huge rasters, and the FP-trap guard.
+`ListLoadNextW` with the chosen Fit/100% mode carried across images, size caps
+for huge rasters, and the FP-trap guard.
 
 ```sh
 ./test/run.sh        # uses the current display, or xvfb-run when headless

@@ -68,7 +68,7 @@
 
 #include "listplug.h"
 
-#define IV_VERSION "0.1.0"
+#define IV_VERSION "0.1.1"
 
 static const double kMaxDisplaySide   = 16384;
 static const double kMaxDisplayPixels = 64.0 * 1024 * 1024;
@@ -395,6 +395,7 @@ private:
     enum Mode { Fit, FitLarge, Actual, Manual };
 
     static Mode modeForFlags(int flags);
+    void rememberPreferredMode(Mode m);
     void buildToolbar();
     void layoutOverlay();
     void applyMode();
@@ -421,6 +422,9 @@ private:
     Probe probe_;
     bool hasImage_ = false;
     Mode mode_ = Actual;
+    Mode preferredMode_ = Actual;
+    bool hasPreferredMode_ = false;
+    int lastFlags_ = -1;
     quint64 generation_ = 0;
     QImage displayImage_;
     QMovie *movie_ = nullptr;
@@ -840,6 +844,17 @@ IVView::Mode IVView::modeForFlags(int flags) {
     return (flags & lcp_fitlargeronly) ? FitLarge : Fit;
 }
 
+/* A mode the user chose in the toolbar or with a key. Unlike DC's ShowFlags,
+ * it applies to the following images too: Quick View reuses the plugin window
+ * while the selection moves, so re-reading the flags on every file would undo
+ * the choice after each step. Manual zoom is deliberately not remembered —
+ * an absolute magnification from one image is a poor default for the next. */
+void IVView::rememberPreferredMode(Mode m) {
+    mode_ = m;
+    preferredMode_ = m;
+    hasPreferredMode_ = true;
+}
+
 QSize IVView::canvasViewportSize() const {
     return canvas_->viewport()->size();
 }
@@ -901,13 +916,13 @@ void IVView::zoomStep(int direction) {
 
 void IVView::zoomToFit() {
     if (!hasImage_) return;
-    mode_ = Fit;
+    rememberPreferredMode(Fit);
     applyMode();
 }
 
 void IVView::zoomToActual() {
     if (!hasImage_) return;
-    mode_ = Actual;
+    rememberPreferredMode(Actual);
     setMagnification(1.0, canvas_->viewportCenter());
 }
 
@@ -922,11 +937,11 @@ void IVView::toggleFitAt(const QPointF &scenePos) {
     const qreal fit = fitMagnification();
     const qreal cur = canvas_->magnification();
     if (qAbs(cur - fit) < 0.005 && qAbs(fit - 1.0) > 0.005) {
-        mode_ = Actual;
+        rememberPreferredMode(Actual);
         const QPoint anchor = canvas_->mapFromScene(scenePos);
         setMagnification(1.0, anchor);
     } else {
-        mode_ = Fit;
+        rememberPreferredMode(Fit);
         applyMode();
     }
 }
@@ -1075,7 +1090,8 @@ bool IVView::showFile(const Probe &p, int flags) {
     probe_ = p;
     hasImage_ = true;
     displayImage_ = QImage();
-    mode_ = modeForFlags(flags);
+    mode_ = hasPreferredMode_ ? preferredMode_ : modeForFlags(flags);
+    lastFlags_ = flags;
 
     canvas_->clearImage();
     canvas_->setImageSize(p.displaySize);
@@ -1101,7 +1117,16 @@ bool IVView::showFile(const Probe &p, int flags) {
 }
 
 void IVView::applyNewParams(int flags) {
-    mode_ = modeForFlags(flags);
+    /* DC sends lc_newparams for every Image-menu change, not only for Stretch.
+     * Treat a real change of the fit bits as DC taking over the opening mode;
+     * other changes (centre, wrap, encoding) must not undo a Fit/100% choice. */
+    const int fitFlags = lcp_fittowindow | lcp_fitlargeronly;
+    const bool fitChanged = lastFlags_ < 0 || ((flags ^ lastFlags_) & fitFlags) != 0;
+    lastFlags_ = flags;
+    if (fitChanged) {
+        hasPreferredMode_ = false;
+        mode_ = modeForFlags(flags);
+    }
     applyMode();
 }
 

@@ -7,6 +7,16 @@ plugin.
 
 ## [Unreleased]
 
+## [linux-v0.1.1] — 2026-11-30
+
+### Fixed
+- **image-wlx 0.1.1:** the Fit / 100% choice now survives moving to the next
+  image in the same viewer, including Quick View (`Ctrl+Q`), where DC reuses
+  the plugin window and sends the same `ShowFlags` for every file. DC's
+  *Image → Stretch* setting still supplies the initial mode and replaces the
+  remembered choice when it changes; other `lc_newparams` updates (centre,
+  encoding) no longer reset it. Manual zoom remains transient.
+
 ## [linux-v0.1.0] — 2026-11-06
 
 ### Added

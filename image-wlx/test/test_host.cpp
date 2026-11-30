@@ -50,6 +50,7 @@
 using HWND = std::uintptr_t;
 #define lcp_fittowindow       2
 #define lcp_fitlargeronly    32
+#define lcp_center           64
 #define lc_copy               1
 #define lc_newparams          2
 #define LISTPLUGIN_OK         0
@@ -268,6 +269,81 @@ int main(int argc, char **argv) {
         closePlugin(p);
     }
 
+    /* ---- the user's Fit / 100% choice survives ListLoadNext (Quick View) ---- */
+    {
+        /* Quick View reuses one plugin window while the selection moves; DC
+         * passes the same ShowFlags on every ListLoadNext. A mode the user
+         * chose must outlive that call. */
+        Plugin p = openPlugin(&parent, path("photo.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        const qreal photoFit = qMin(900.0 / 320.0, 670.0 / 200.0);
+        check(std::fabs(magOf(p.widget) - photoFit) < 0.15, "Ctrl+9 fits the current image");
+
+        const qreal wideFit = qMin(900.0 / 1600.0, 670.0 / 200.0);
+        const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle,
+                                wpath(utf16Path(path("wide.png"))), 0);
+        check(r == LISTPLUGIN_OK, "next image accepted after choosing Fit");
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05,
+              "Fit choice survives ListLoadNext (Quick View)");
+        closePlugin(p);
+    }
+
+    {
+        Plugin p = openPlugin(&parent, path("wide.png"), lcp_fittowindow);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_0, Qt::ControlModifier);
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6, "Ctrl+0 -> actual size");
+
+        const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle,
+                                wpath(utf16Path(path("photo.png"))), lcp_fittowindow);
+        check(r == LISTPLUGIN_OK, "next image accepted after choosing 100%");
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6,
+              "100% choice survives ListLoadNext even when DC asks for Stretch");
+        closePlugin(p);
+    }
+
+    {
+        Plugin p = openPlugin(&parent, path("photo.png"), 0);
+        const qreal wideFit = qMin(900.0 / 1600.0, 670.0 / 200.0);
+        const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle,
+                                wpath(utf16Path(path("wide.png"))), lcp_fittowindow);
+        check(r == LISTPLUGIN_OK, "next image accepted after opening at 100%");
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05,
+              "without a user choice, ShowFlags still pick the opening mode");
+        closePlugin(p);
+    }
+
+    {
+        /* lc_newparams also fires for Centre/Wrap/Encoding. Only a real change
+         * of the Stretch bits should discard the user's Fit choice. */
+        Plugin p = openPlugin(&parent, path("wide.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        const qreal wideFit = qMin(900.0 / 1600.0, 670.0 / 200.0);
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05, "Fit chosen before a params-only update");
+        Send(p.handle, lc_newparams, lcp_center);
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05,
+              "a non-Stretch lc_newparams keeps the chosen Fit mode");
+        closePlugin(p);
+    }
+
+    {
+        /* A real DC Stretch change is authoritative: it replaces the mode the
+         * user picked, and the next file must follow DC's flags again. */
+        Plugin p = openPlugin(&parent, path("wide.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        Send(p.handle, lc_newparams, lcp_fittowindow);
+        Send(p.handle, lc_newparams, 0);
+        const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle,
+                                wpath(utf16Path(path("photo.png"))), 0);
+        check(r == LISTPLUGIN_OK, "next image accepted after a DC Stretch change");
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6,
+              "a DC Stretch change clears the user mode for following images");
+        closePlugin(p);
+    }
+
     /* ---- double-click toggles Fit <-> 100% ---- */
     {
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
@@ -447,7 +523,7 @@ int main(int argc, char **argv) {
     /* ---- version surface ---- */
     {
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
-        check(!labelContaining(p.widget, QStringLiteral("v0.1.0")).isEmpty(),
+        check(!labelContaining(p.widget, QStringLiteral("v0.1.1")).isEmpty(),
               "version surface present");
         closePlugin(p);
     }
