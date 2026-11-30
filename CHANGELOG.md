@@ -7,6 +7,16 @@ plugin.
 
 ## [Unreleased]
 
+## [linux-v0.1.2] — 2026-11-30
+
+### Fixed
+- **image-wlx 0.1.2:** the last explicit Fit / 100% choice is stored as
+  `[ImageView] zoom` in DC's `wlx.ini` and restored when Quick View is reopened
+  or Double Commander restarts. DC's *Image → Stretch* setting still takes over
+  when it changes, and records `auto` so the next session follows DC again.
+  The shared ini is updated in place, so other plugins' sections and comments
+  are left untouched. Manual zoom remains transient.
+
 ## [linux-v0.1.1] — 2026-11-30
 
 ### Fixed

@@ -112,8 +112,23 @@ image at once (`lc_newparams`).
 Once you choose **Fit** or **100%** in the plugin (the toolbar, **Ctrl+9** /
 **Ctrl+0**, or a double-click), that choice is remembered while you move between
 images in the same viewer — including Quick View, where Double Commander reuses
-the plugin window. Manual zoom is transient, and changing DC's Stretch setting
+the plugin window — and in later viewer sessions, including after restarting
+Double Commander. Manual zoom is transient, and changing DC's Stretch setting
 replaces the remembered choice.
+
+## Configuration
+
+The last explicit **Fit** / **100%** choice is stored as `zoom` in the
+`[ImageView]` section of DC's `wlx.ini`
+(`${XDG_CONFIG_HOME:-$HOME/.config}/doublecmd/wlx.ini`):
+
+```ini
+[ImageView]
+zoom = fit      ; fit | actual | auto
+```
+
+`auto` (or no key) follows DC's *Image → Stretch* setting again. The plugin
+writes this key when you use Fit or 1:1; you can edit it while DC is closed.
 
 ## Supported formats
 
@@ -134,8 +149,9 @@ container like DC does, calls `ListLoadW`, and then drives the actual
 for non-images, opening zoom from `ShowFlags`, `lc_newparams`, zoom keys and
 limits, pixelated rendering past 200%, scroll keys, animation frames,
 double-click toggle, clipboard (image + SVG/GIF sources), resize refitting,
-`ListLoadNextW` with the chosen Fit/100% mode carried across images, size caps
-for huge rasters, and the FP-trap guard.
+`ListLoadNextW` with the chosen Fit/100% mode carried across images, the same
+choice restored from `wlx.ini` in a new viewer session, size caps for huge
+rasters, and the FP-trap guard.
 
 ```sh
 ./test/run.sh        # uses the current display, or xvfb-run when headless

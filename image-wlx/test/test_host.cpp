@@ -31,6 +31,7 @@
 #include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
+#include <QTemporaryDir>
 #include <QScrollBar>
 #include <QThread>
 #include <QToolButton>
@@ -56,17 +57,26 @@ using HWND = std::uintptr_t;
 #define LISTPLUGIN_OK         0
 #define LISTPLUGIN_ERROR      1
 
+struct ListDefaultParamStruct {
+    int size;
+    std::uint32_t low, high;
+    char ini[32000];
+};
+
 using LoadW_t = HWND (*)(HWND, char16_t *, int);
 using LoadNextW_t = int (*)(HWND, HWND, char16_t *, int);
 using Close_t = void (*)(HWND);
 using Detect_t = void (*)(char *, int);
 using Send_t = int (*)(HWND, int, int);
+using SetParams_t = void (*)(ListDefaultParamStruct *);
 
 static LoadW_t LoadW;
 static LoadNextW_t LoadNextW;
 static Close_t Close;
 static Detect_t Detect;
 static Send_t Send;
+static SetParams_t SetParams;
+static QString gIniPath;
 
 static int gPass = 0, gFail = 0;
 static void check(bool ok, const std::string &msg) {
@@ -160,6 +170,9 @@ static bool haveSample(const QString &dir, const char *name) {
     return QFile::exists(dir + QLatin1Char('/') + QLatin1String(name));
 }
 
+/* Start a block with no saved zoom, as on a fresh DC install. */
+static void resetSavedZoom() { QFile::remove(gIniPath); }
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     if (argc < 3) {
@@ -173,8 +186,19 @@ int main(int argc, char **argv) {
     Close = reinterpret_cast<Close_t>(dlsym(h, "ListCloseWindow"));
     Detect = reinterpret_cast<Detect_t>(dlsym(h, "ListGetDetectString"));
     Send = reinterpret_cast<Send_t>(dlsym(h, "ListSendCommand"));
-    check(LoadW && LoadNextW && Close && Detect && Send, "all WLX entry points exported");
-    if (!LoadW || !LoadNextW || !Close || !Detect || !Send) return 2;
+    SetParams = reinterpret_cast<SetParams_t>(dlsym(h, "ListSetDefaultParams"));
+    check(LoadW && LoadNextW && Close && Detect && Send && SetParams,
+          "all WLX entry points exported");
+    if (!LoadW || !LoadNextW || !Close || !Detect || !Send || !SetParams) return 2;
+
+    QTemporaryDir iniDir;
+    check(iniDir.isValid(), "temporary ini directory");
+    gIniPath = iniDir.path() + QStringLiteral("/wlx.ini");
+    resetSavedZoom();
+    ListDefaultParamStruct dps{};
+    dps.size = sizeof(dps);
+    std::snprintf(dps.ini, sizeof(dps.ini), "%s", QFile::encodeName(gIniPath).constData());
+    SetParams(&dps);
 
     const QString dir = QString::fromLocal8Bit(argv[2]);
     const auto path = [&](const char *n) { return (dir + QLatin1Char('/') + QLatin1String(n)).toStdString(); };
@@ -250,6 +274,7 @@ int main(int argc, char **argv) {
 
     /* ---- opening zoom follows DC's ShowFlags ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
         check(std::fabs(magOf(p.widget) - 1.0) < 1e-6, "no Stretch -> 100%");
         closePlugin(p);
@@ -271,6 +296,7 @@ int main(int argc, char **argv) {
 
     /* ---- the user's Fit / 100% choice survives ListLoadNext (Quick View) ---- */
     {
+        resetSavedZoom();
         /* Quick View reuses one plugin window while the selection moves; DC
          * passes the same ShowFlags on every ListLoadNext. A mode the user
          * chose must outlive that call. */
@@ -290,6 +316,7 @@ int main(int argc, char **argv) {
     }
 
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("wide.png"), lcp_fittowindow);
         QGraphicsView *v = viewOf(p.widget);
         sendKey(v, Qt::Key_0, Qt::ControlModifier);
@@ -304,6 +331,7 @@ int main(int argc, char **argv) {
     }
 
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
         const qreal wideFit = qMin(900.0 / 1600.0, 670.0 / 200.0);
         const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle,
@@ -315,6 +343,7 @@ int main(int argc, char **argv) {
     }
 
     {
+        resetSavedZoom();
         /* lc_newparams also fires for Centre/Wrap/Encoding. Only a real change
          * of the Stretch bits should discard the user's Fit choice. */
         Plugin p = openPlugin(&parent, path("wide.png"), 0);
@@ -329,6 +358,7 @@ int main(int argc, char **argv) {
     }
 
     {
+        resetSavedZoom();
         /* A real DC Stretch change is authoritative: it replaces the mode the
          * user picked, and the next file must follow DC's flags again. */
         Plugin p = openPlugin(&parent, path("wide.png"), 0);
@@ -346,6 +376,7 @@ int main(int argc, char **argv) {
 
     /* ---- double-click toggles Fit <-> 100% ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
         QGraphicsView *v = viewOf(p.widget);
         const qreal fit = qMin(900.0 / 320.0, 670.0 / 200.0);
@@ -362,6 +393,7 @@ int main(int argc, char **argv) {
 
     /* ---- lc_newparams re-fits at once ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("wide.png"), 0);
         const qreal before = magOf(p.widget);
         Send(p.handle, lc_newparams, lcp_fittowindow);
@@ -372,6 +404,7 @@ int main(int argc, char **argv) {
 
     /* ---- keys: zoom stays with the plugin, the rest goes to DC ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
         QGraphicsView *v = viewOf(p.widget);
         check(v != nullptr, "plugin has a QGraphicsView");
@@ -404,6 +437,7 @@ int main(int argc, char **argv) {
 
     /* ---- scroll keys ---- */
     if (haveSample(dir, "tall.png")) {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("tall.png"), 0);
         QGraphicsView *v = viewOf(p.widget);
         v->verticalScrollBar()->setValue(0);
@@ -435,6 +469,7 @@ int main(int argc, char **argv) {
 
     /* ---- zoom limits and pixelated rendering ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("pixel.png"), 0);
         QGraphicsView *v = viewOf(p.widget);
         const qreal fit = qMin(900.0 / 16.0, 670.0 / 16.0);
@@ -481,6 +516,7 @@ int main(int argc, char **argv) {
 
     /* ---- resize refits in Fit mode ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("wide.png"), lcp_fittowindow);
         const qreal fit1 = magOf(p.widget);
         p.widget->resize(450, 400);
@@ -493,6 +529,7 @@ int main(int argc, char **argv) {
 
     /* ---- ListLoadNext reuses the window ---- */
     {
+        resetSavedZoom();
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
         const int r = LoadNextW(reinterpret_cast<HWND>(&parent), p.handle, wpath(utf16Path(path("wide.png"))), 0);
         check(r == LISTPLUGIN_OK, "ListLoadNextW accepted the next image");
@@ -520,10 +557,90 @@ int main(int argc, char **argv) {
         fedisableexcept(FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW);
     }
 
+    /* ---- the saved key is updated without disturbing the shared ini ---- */
+    {
+        resetSavedZoom();
+        QFile seed(gIniPath);
+        check(seed.open(QIODevice::WriteOnly), "seed wlx.ini");
+        seed.write("; keep this comment\n[Other]\nvalue = 1\n\n[ImageView]\n"
+                   "; plugin comment\nzoom = auto\n");
+        seed.close();
+
+        Plugin p = openPlugin(&parent, path("wide.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        closePlugin(p);
+
+        QFile ini(gIniPath);
+        check(ini.open(QIODevice::ReadOnly), "read back wlx.ini");
+        const QByteArray text = ini.readAll();
+        check(text.contains("; keep this comment"), "unrelated comments preserved");
+        check(text.contains("[Other]") && text.contains("value = 1"),
+              "other plugin sections preserved");
+        check(text.contains("[ImageView]") && text.contains("zoom = fit"),
+              "zoom key updated in place");
+    }
+
+    /* ---- the zoom choice persists across viewer sessions/restarts ---- */
+    {
+        resetSavedZoom();
+        const qreal wideFit = qMin(900.0 / 1600.0, 670.0 / 200.0);
+        Plugin p = openPlugin(&parent, path("wide.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05, "Fit chosen before reopening");
+        closePlugin(p);
+
+        p = openPlugin(&parent, path("wide.png"), 0);
+        check(std::fabs(magOf(p.widget) - wideFit) < 0.05,
+              "Fit is restored in a new viewer session");
+        closePlugin(p);
+
+        QFile ini(gIniPath);
+        check(ini.open(QIODevice::ReadOnly), "zoom setting file exists");
+        const QByteArray saved = ini.readAll();
+        check(saved.contains("[ImageView]") && saved.contains("zoom = fit"),
+              "Fit is stored in [ImageView] zoom");
+    }
+
+    {
+        resetSavedZoom();
+        Plugin p = openPlugin(&parent, path("photo.png"), lcp_fittowindow);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_0, Qt::ControlModifier);
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6, "100% chosen before reopening");
+        closePlugin(p);
+
+        p = openPlugin(&parent, path("photo.png"), lcp_fittowindow);
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6,
+              "100% is restored even when DC asks for Stretch");
+        closePlugin(p);
+    }
+
+    {
+        resetSavedZoom();
+        Plugin p = openPlugin(&parent, path("wide.png"), 0);
+        QGraphicsView *v = viewOf(p.widget);
+        sendKey(v, Qt::Key_9, Qt::ControlModifier);
+        Send(p.handle, lc_newparams, lcp_fittowindow);
+        Send(p.handle, lc_newparams, 0);
+        closePlugin(p);
+
+        QFile ini(gIniPath);
+        check(ini.open(QIODevice::ReadOnly), "zoom setting file readable after DC change");
+        check(ini.readAll().contains("zoom = auto"),
+              "a DC Stretch change stores auto");
+
+        p = openPlugin(&parent, path("wide.png"), 0);
+        check(std::fabs(magOf(p.widget) - 1.0) < 1e-6,
+              "the old choice is not restored after a DC Stretch change");
+        closePlugin(p);
+    }
+
     /* ---- version surface ---- */
     {
         Plugin p = openPlugin(&parent, path("photo.png"), 0);
-        check(!labelContaining(p.widget, QStringLiteral("v0.1.1")).isEmpty(),
+        check(!labelContaining(p.widget, QStringLiteral("v0.1.2")).isEmpty(),
               "version surface present");
         closePlugin(p);
     }

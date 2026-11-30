@@ -47,7 +47,9 @@
 #include <QMovie>
 #include <QPainter>
 #include <QProgressBar>
+#include <QSaveFile>
 #include <QScrollBar>
+#include <QSettings>
 #include <QStringList>
 #include <QTimer>
 #include <QToolButton>
@@ -68,7 +70,7 @@
 
 #include "listplug.h"
 
-#define IV_VERSION "0.1.1"
+#define IV_VERSION "0.1.2"
 
 static const double kMaxDisplaySide   = 16384;
 static const double kMaxDisplayPixels = 64.0 * 1024 * 1024;
@@ -82,6 +84,67 @@ struct FpGuard {
     FpGuard() { fegetenv(&env); fesetenv(FE_DFL_ENV); }
     ~FpGuard() { fesetenv(&env); }
 };
+
+/* Set by ListSetDefaultParams: DC passes wlx.ini. A plugin-directory ini is
+ * the fallback for harnesses and for a host that never calls us with it. */
+static QString gIniPath;
+
+static QString pluginDirectory() {
+    Dl_info info;
+    if (dladdr(reinterpret_cast<const void *>(&pluginDirectory), &info) && info.dli_fname)
+        return QFileInfo(QString::fromLocal8Bit(info.dli_fname)).absolutePath();
+    return QString();
+}
+
+static QString configIniPath() {
+    if (!gIniPath.isEmpty()) return gIniPath;
+    const QString dir = pluginDirectory();
+    return dir.isEmpty() ? QString() : dir + QStringLiteral("/ImageView.ini");
+}
+
+/* Update just the [ImageView] zoom key. QSettings would rewrite the whole
+ * file and drop comments; wlx.ini is shared with every other plugin and may
+ * be hand-edited, so keep the rest of it byte-for-byte. */
+static void writeZoomSetting(const QString &path, const QString &value) {
+    if (path.isEmpty()) return;
+    QStringList lines;
+    QFile in(path);
+    if (in.open(QIODevice::ReadOnly | QIODevice::Text))
+        lines = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+
+    bool inSection = false;
+    int sectionLine = -1;
+    int keyLine = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString t = lines.at(i).trimmed();
+        if (t.startsWith(QLatin1Char('[')) && t.endsWith(QLatin1Char(']'))) {
+            inSection = (t == QLatin1String("[ImageView]"));
+            if (inSection) sectionLine = i;
+            continue;
+        }
+        if (inSection && t.startsWith(QLatin1String("zoom"))) {
+            const QChar next = t.size() > 4 ? t.at(4) : QChar();
+            if (t.size() == 4 || next == QLatin1Char('=') || next.isSpace())
+                keyLine = i;
+        }
+    }
+
+    if (keyLine >= 0) {
+        lines[keyLine] = QStringLiteral("zoom = ") + value;
+    } else if (sectionLine >= 0) {
+        lines.insert(sectionLine + 1, QStringLiteral("zoom = ") + value);
+    } else {
+        if (!lines.isEmpty() && !lines.last().trimmed().isEmpty()) lines << QString();
+        lines << QStringLiteral("[ImageView]");
+        lines << QStringLiteral("zoom = ") + value;
+        lines << QString();
+    }
+
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return;
+    const QByteArray bytes = lines.join(QLatin1Char('\n')).toUtf8();
+    if (out.write(bytes) == bytes.size()) out.commit();
+}
 
 /* ---- Helpers ------------------------------------------------------------ */
 
@@ -395,7 +458,9 @@ private:
     enum Mode { Fit, FitLarge, Actual, Manual };
 
     static Mode modeForFlags(int flags);
+    void loadPreferredMode();
     void rememberPreferredMode(Mode m);
+    void clearSavedMode() const;
     void buildToolbar();
     void layoutOverlay();
     void applyMode();
@@ -733,6 +798,7 @@ IVView::IVView(QWidget *parent) : QWidget(parent) {
     busyTimer_->setSingleShot(true);
 
     buildToolbar();
+    loadPreferredMode();
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -844,15 +910,46 @@ IVView::Mode IVView::modeForFlags(int flags) {
     return (flags & lcp_fitlargeronly) ? FitLarge : Fit;
 }
 
+/* Restore the choice saved in wlx.ini. "auto" (or no key) means follow DC's
+ * ShowFlags again. */
+void IVView::loadPreferredMode() {
+    const QString ini = configIniPath();
+    if (ini.isEmpty()) return;
+    const QSettings cfg(ini, QSettings::IniFormat);
+    const QString v = cfg.value(QStringLiteral("ImageView/zoom")).toString().trimmed().toLower();
+    if (v == QLatin1String("fit")) {
+        preferredMode_ = Fit;
+        hasPreferredMode_ = true;
+    } else if (v == QLatin1String("fitlarge")) {
+        preferredMode_ = FitLarge;
+        hasPreferredMode_ = true;
+    } else if (v == QLatin1String("actual") || v == QLatin1String("100%")) {
+        preferredMode_ = Actual;
+        hasPreferredMode_ = true;
+    }
+}
+
 /* A mode the user chose in the toolbar or with a key. Unlike DC's ShowFlags,
- * it applies to the following images too: Quick View reuses the plugin window
- * while the selection moves, so re-reading the flags on every file would undo
- * the choice after each step. Manual zoom is deliberately not remembered —
- * an absolute magnification from one image is a poor default for the next. */
+ * it applies to following images and to later viewer sessions (Quick View
+ * reuses the plugin window while the selection moves). Manual zoom is
+ * deliberately not remembered — an absolute magnification from one image is
+ * a poor default for the next. */
 void IVView::rememberPreferredMode(Mode m) {
     mode_ = m;
     preferredMode_ = m;
     hasPreferredMode_ = true;
+    switch (m) {
+    case Fit:      writeZoomSetting(configIniPath(), QStringLiteral("fit")); break;
+    case FitLarge: writeZoomSetting(configIniPath(), QStringLiteral("fitlarge")); break;
+    case Actual:   writeZoomSetting(configIniPath(), QStringLiteral("actual")); break;
+    case Manual:   break;
+    }
+}
+
+/* DC's Image -> Stretch setting took over. Persist "auto" so the next session
+ * follows DC again instead of resurrecting the old plugin choice. */
+void IVView::clearSavedMode() const {
+    writeZoomSetting(configIniPath(), QStringLiteral("auto"));
 }
 
 QSize IVView::canvasViewportSize() const {
@@ -1121,10 +1218,11 @@ void IVView::applyNewParams(int flags) {
      * Treat a real change of the fit bits as DC taking over the opening mode;
      * other changes (centre, wrap, encoding) must not undo a Fit/100% choice. */
     const int fitFlags = lcp_fittowindow | lcp_fitlargeronly;
-    const bool fitChanged = lastFlags_ < 0 || ((flags ^ lastFlags_) & fitFlags) != 0;
+    const bool fitChanged = lastFlags_ >= 0 && ((flags ^ lastFlags_) & fitFlags) != 0;
     lastFlags_ = flags;
     if (fitChanged) {
         hasPreferredMode_ = false;
+        clearSavedMode();
         mode_ = modeForFlags(flags);
     }
     applyMode();
@@ -1298,7 +1396,8 @@ void DCPCALL ListGetDetectString(char *DetectString, int maxlen) {
 
 __attribute__((visibility("default")))
 void DCPCALL ListSetDefaultParams(ListDefaultParamStruct *dps) {
-    (void)dps;
+    if (dps && dps->DefaultIniName[0])
+        gIniPath = QString::fromLocal8Bit(dps->DefaultIniName);
 }
 
 } /* extern "C" */
