@@ -43,9 +43,9 @@ cd markdown-wlx      # or media-info-wdx / image-wlx / book-wlx
 ./install.sh               # copies to ~/.config/doublecmd/plugins/... and registers
 ```
 
-The installers are idempotent, back up `doublecmd.xml`, and register the plugin
-before any catch-all lister. See each plugin's README for its settings, keys and
-known limitations.
+The installers are idempotent and back up `doublecmd.xml`. Viewer plugins are
+registered before any catch-all lister; the content plugin simply adds its
+fields. See each plugin's README for its settings, keys and known limitations.
 
 ## Releases
 

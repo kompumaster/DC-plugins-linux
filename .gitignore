@@ -16,3 +16,5 @@ doublecmd.xml.bak-*
 *.swo
 .idea/
 .vscode/
+cmd.sh
+_priv/
