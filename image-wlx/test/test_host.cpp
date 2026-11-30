@@ -81,6 +81,7 @@ static QString gIniPath;
 static int gPass = 0, gFail = 0;
 static void check(bool ok, const std::string &msg) {
     std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", msg.c_str());
+    std::fflush(stdout);
     if (ok) ++gPass; else ++gFail;
 }
 
@@ -174,6 +175,7 @@ static bool haveSample(const QString &dir, const char *name) {
 static void resetSavedZoom() { QFile::remove(gIniPath); }
 
 int main(int argc, char **argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     QApplication app(argc, argv);
     if (argc < 3) {
         std::fprintf(stderr, "usage: %s <ImageView.wlx> <samples-dir>\n", argv[0]);
