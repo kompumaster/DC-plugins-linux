@@ -41,7 +41,10 @@ g++ -std=c++17 -fPIC -pthread -Wall -Wextra -o build/test_host test/test_host.cp
     $(pkg-config --cflags --libs Qt6Widgets)
 
 echo "==> Running harness against build/ImageView.wlx"
-if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+if [ -n "${IV_GDB:-}" ]; then
+    xvfb-run -a gdb -batch -ex run -ex "thread apply all bt full" \
+        --args ./build/test_host build/ImageView.wlx build/samples
+elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     ./build/test_host build/ImageView.wlx build/samples
 else
     xvfb-run -a ./build/test_host build/ImageView.wlx build/samples
