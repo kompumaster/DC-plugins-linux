@@ -127,38 +127,29 @@ int main(int argc, char **argv) {
     std::snprintf(dps.ini, sizeof(dps.ini), "%s/MarkdownView.ini", QFile::encodeName(dir).constData());
     ListSetDefaultParams(&dps);
 
-    HWND win = ListLoadW(reinterpret_cast<HWND>(&parent),
+    /* First Quick View load happens while DC's preview host is still hidden;
+     * show it afterwards, as TQuickViewPanel does. A setFocus() in the plugin
+     * constructor only bites in this sequence. */
+    QWidget previewHost(&parent);
+    previewHost.setGeometry(0, 0, 900, 700);       /* deliberately hidden */
+    HWND win = ListLoadW(reinterpret_cast<HWND>(&previewHost),
                          reinterpret_cast<char16_t *>(const_cast<char16_t *>(
                              reinterpret_cast<const char16_t *>(mdPath.utf16()))),
                          0);
-    check(win != 0, "ListLoadW returned a plugin window");
+    check(win != 0, "hidden Quick View host loads the plugin");
     if (!win) return 1;
 
     auto *widget = reinterpret_cast<QWidget *>(win);
-    check(widget->parentWidget() == &parent, "plugin widget is parented into DC's container");
+    check(widget->parentWidget() == &previewHost,
+          "plugin widget is parented into DC's preview host");
     QCoreApplication::processEvents();
     check(parent.focusWidget() == &filePanel,
           "Quick View load keeps focus on the file panel");
 
-    /* First Quick View load happens while DC's preview host is still hidden;
-     * show it afterwards, as TQuickViewPanel does. A setFocus() in the plugin
-     * constructor only bites in this sequence. */
-    filePanel.setFocus();
+    previewHost.show();
     QCoreApplication::processEvents();
-    {
-        QWidget previewHost(&parent);
-        previewHost.setGeometry(0, 0, 900, 700);   /* deliberately hidden */
-        HWND quickWin = ListLoadW(reinterpret_cast<HWND>(&previewHost),
-                                  reinterpret_cast<char16_t *>(const_cast<char16_t *>(
-                                      reinterpret_cast<const char16_t *>(mdPath.utf16()))),
-                                  0);
-        check(quickWin != 0, "hidden Quick View host loads the plugin");
-        previewHost.show();
-        QCoreApplication::processEvents();
-        check(parent.focusWidget() == &filePanel,
-              "showing Quick View does not steal focus from the file panel");
-        if (quickWin) ListCloseWindow(quickWin);
-    }
+    check(parent.focusWidget() == &filePanel,
+          "showing Quick View does not steal focus from the file panel");
 
     /* F3 is different: DC calls TWlxModule.SetFocus after loading. */
     widget->setFocus();
