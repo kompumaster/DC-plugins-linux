@@ -79,8 +79,10 @@ for the same reason as on macOS: it mangles prose such as “$5 to $10”.
 
 ## Keys
 
-The plugin keeps keyboard focus itself and hands every key it does not use to
-Double Commander, so DC's viewer shortcuts keep working:
+In the F3 viewer the plugin keeps keyboard focus itself and hands every key it
+does not use to Double Commander, so DC's viewer shortcuts keep working. In
+Quick View DC deliberately keeps focus in the file panel: the preview follows
+the cursor, and ↑/↓ keep moving the selection instead of scrolling the page.
 
 | Key | Action |
 | --- | --- |
@@ -99,8 +101,8 @@ generated content, so Find and Select All cannot hit it.
 
 `test/load_verify.cpp` `dlopen`s the real built `.wlx` the way DC does, creates
 a `QWidget` container, calls `ListLoadW`, and then drives the actual
-`QWebEngineView`: rendering, highlight.js, relative images, Esc/Esc-override
-focus contract, Select All, search and `ListLoadNextW`. Run it against the
+`QWebEngineView`: rendering, highlight.js, relative images, the Quick View /
+F3 focus contract, Select All, search and `ListLoadNextW`. Run it against the
 artifact:
 
 ```sh
@@ -139,10 +141,13 @@ the `wlx.ini` theme and width settings, and teardown on close.
   relative images work and keeps the vendored scripts/CSS on one origin.
   Markdown is base64-embedded, decoded in the page, rendered by marked.js and
   sanitised by DOMPurify.
-- The page never takes keyboard focus. Unused keys are re-sent to DC's
-  top-level form with `QCoreApplication::sendSpontaneousEvent` — LCL's Qt
-  widgetset ignores non-spontaneous events, and a focused `QWebEngineView`
-  would otherwise swallow Esc (the same trap as `WKWebView` on macOS).
+- The page never takes keyboard focus, and the plugin does not call
+  `setFocus()` when it is created: F3 focuses it through DC's `SetFocus`,
+  while Quick View leaves the file panel's keys alone. Unused keys are re-sent
+  to DC's top-level form with `QCoreApplication::sendSpontaneousEvent` — LCL's
+  Qt widgetset ignores non-spontaneous events, and a focused
+  `QWebEngineView` would otherwise swallow Esc (the same trap as `WKWebView`
+  on macOS).
 - Mermaid/KaTeX are only loaded when the document contains their delimiters,
   matching the upstream plugin.
 

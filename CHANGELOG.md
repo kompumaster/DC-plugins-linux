@@ -7,6 +7,15 @@ plugin.
 
 ## [Unreleased]
 
+## [linux-v0.1.3] — 2026-12-01
+
+### Fixed
+- **markdown-wlx 0.1.1:** opening a Markdown file in Quick View no longer
+  steals keyboard focus from the file panel. The plugin used to call
+  `setFocus()` in its constructor, so the next ↑/↓ scrolled the preview instead
+  of moving the cursor. F3 still focuses the plugin through DC's `SetFocus`;
+  Quick View leaves the panel in control.
+
 ## [linux-v0.1.2] — 2026-11-30
 
 ### Fixed

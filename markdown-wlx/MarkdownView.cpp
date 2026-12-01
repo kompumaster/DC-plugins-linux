@@ -40,7 +40,7 @@
 
 #include "listplug.h"
 
-#define MDV_VERSION "0.1.0" /* single source of truth for the Linux port */
+#define MDV_VERSION "0.1.1" /* single source of truth for the Linux port */
 
 namespace {
 
@@ -145,10 +145,14 @@ MDView::MDView(QWidget *parent) : QWidget(parent) {
      * A focused QWebEngineView accepts Escape itself (it uses it to leave HTML
      * fullscreen) and LCL never sees it, so F3's viewer cannot be closed — the
      * same failure WKWebView causes on macOS. With focus here instead,
-     * keyPressEvent sees every key and hands the unused ones back to DC. */
+     * keyPressEvent sees every key and hands the unused ones back to DC.
+     *
+     * Do not call setFocus() here. F3 focuses the plugin explicitly through
+     * DC's SetFocus; Quick View deliberately leaves focus on the file panel.
+     * Grabbing it on construction made the arrow keys scroll the preview as
+     * soon as the cursor landed on a .md file. */
     setFocusPolicy(Qt::StrongFocus);
     web_->setFocusPolicy(Qt::NoFocus);
-    setFocus();
 }
 
 void MDView::keyPressEvent(QKeyEvent *event) {
